@@ -10,6 +10,7 @@ class EnhancedChat {
         this.isConnected = false;
         this.currentRoomId = null;
         this.rooms = [];
+        this.totalOnlineUsers = [];
         this.pingInterval = null;
         
         this.initElements();
@@ -49,7 +50,8 @@ class EnhancedChat {
         this.onlineCount = document.getElementById('onlineCount');
         this.currentRoomName = document.getElementById('currentRoomName');
         this.roomInfo = document.getElementById('roomInfo');
-        this.qrCodeContainer = document.getElementById('qrCodeContainer');
+        this.totalOnlineCount = document.getElementById('totalOnlineCount');
+        this.totalOnlineHeader = document.getElementById('totalOnlineHeader');
     }
     
     initEventListeners() {
@@ -102,19 +104,7 @@ class EnhancedChat {
     updateShareUrl() {
         const url = window.location.origin;
         this.shareUrlInput.value = url;
-        
-        // Генерация QR-кода
-        if (typeof QRCode !== 'undefined') {
-            this.qrCodeContainer.innerHTML = '';
-            new QRCode(this.qrCodeContainer, {
-                text: url,
-                width: 180,
-                height: 180,
-                colorDark: "#000000",
-                colorLight: "#ffffff",
-                correctLevel: QRCode.CorrectLevel.H
-            });
-        }
+        // Убрана генерация QR-кода
     }
     
     async connect() {
@@ -174,6 +164,9 @@ class EnhancedChat {
         
         // Запускаем ping
         this.startPing();
+        
+        // Обновляем ссылку для приглашения
+        this.shareUrlInput.value = window.location.origin;
     }
     
     onSocketMessage(event) {
@@ -203,6 +196,9 @@ class EnhancedChat {
         this.clearOnlineUsers();
         this.clearRoomsList();
         
+        // Сбрасываем общий онлайн
+        this.updateTotalOnline([]);
+        
         // Останавливаем ping
         this.stopPing();
     }
@@ -226,6 +222,10 @@ class EnhancedChat {
                 
             case 'online_users':
                 this.updateOnlineUsers(data.data);
+                break;
+                
+            case 'total_online':
+                this.updateTotalOnline(data.data);
                 break;
                 
             case 'room_list':
@@ -463,7 +463,7 @@ class EnhancedChat {
             return;
         }
         
-        console.log('👥 Онлайн пользователи:', users);
+        console.log('👥 Онлайн пользователи в комнате:', users.length);
         
         // Обновляем счетчик
         const count = users.length;
@@ -514,6 +514,21 @@ class EnhancedChat {
             userDiv.appendChild(userTime);
             this.onlineUsersList.appendChild(userDiv);
         });
+    }
+    
+    updateTotalOnline(users) {
+        console.log('🌐 Общий онлайн:', users.length, 'пользователей');
+        
+        this.totalOnlineUsers = users;
+        
+        // Обновляем оба счетчика
+        if (this.totalOnlineCount) {
+            this.totalOnlineCount.textContent = users.length;
+        }
+        
+        if (this.totalOnlineHeader) {
+            this.totalOnlineHeader.textContent = users.length;
+        }
     }
     
     updateRoomsList(roomsData) {

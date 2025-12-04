@@ -238,6 +238,9 @@ class ConnectionManager:
         await self.send_online_users(old_room_id)
         await self.send_online_users(new_room_id)
         
+        # Отправляем общий онлайн всем
+        await self.broadcast_total_online()
+        
         # Отправляем обновленный список комнат
         await self.send_room_list(user_id)
         
@@ -267,7 +270,7 @@ class ConnectionManager:
         
         room.users[user_id] = user
         
-        print(f"✅ Пользователь подключен: {username}")
+        print(f"✅ Пользователь подключен: {username} (Всего онлайн: {len(self.active_connections)})")
         
         # Сообщение о подключении
         join_message = Message(
@@ -292,6 +295,7 @@ class ConnectionManager:
         # Отправляем историю и данные
         await self.send_personal_history(websocket, room.messages[-50:])
         await self.send_online_users("main")
+        await self.broadcast_total_online()
         await self.send_room_list(user_id)
     
     async def disconnect(self, connection_id: str) -> None:
@@ -328,8 +332,11 @@ class ConnectionManager:
                         message=leave_message.to_dict()
                     )
                     
-                    # Обновляем список онлайн
+                    # Обновляем список онлайн в этой комнате
                     await self.send_online_users(room.id)
+                    
+                    # Отправляем общий онлайн всем
+                    await self.broadcast_total_online()
                     break
             
             # Удаляем соединение
@@ -340,7 +347,7 @@ class ConnectionManager:
         if connection_id in self.active_connections:
             del self.active_connections[connection_id]
         
-        print(f"❌ Пользователь отключен")
+        print(f"❌ Пользователь отключен (Осталось онлайн: {len(self.active_connections)})")
     
     async def send_personal_message(self, websocket: WebSocket, message: dict) -> None:
         """Отправка личного сообщения."""
@@ -376,6 +383,30 @@ class ConnectionManager:
             await self.active_connections[connection_id].send_json(room_message)
         except:
             pass
+    
+    async def broadcast_total_online(self):
+        """Рассылает общее количество онлайн пользователей всем."""
+        total_online_users = []
+        for room in self.chat_rooms.values():
+            for user in room.users.values():
+                if user.id in self.user_to_connection:
+                    total_online_users.append(user.to_dict())
+        
+        message = {
+            "type": "total_online",
+            "data": total_online_users
+        }
+        
+        # Рассылаем всем подключенным пользователям
+        disconnected = []
+        for connection_id, websocket in self.active_connections.items():
+            try:
+                await websocket.send_json(message)
+            except:
+                disconnected.append(connection_id)
+        
+        for connection_id in disconnected:
+            await self.disconnect(connection_id)
     
     async def broadcast_to_room(self, room_id: str, message: dict, exclude_user_id: Optional[str] = None) -> None:
         """Рассылка сообщения всем в комнате."""
@@ -529,6 +560,8 @@ class ConnectionManager:
             target_room_id = data.get("room_id", "")
             if target_room_id and target_room_id in self.chat_rooms:
                 await self.switch_room(websocket, user_id, target_room_id)
+                # Обновляем общий онлайн после переключения
+                await self.broadcast_total_online()
         
         elif message_type == "rename_room":
             # Переименование комнаты
@@ -639,12 +672,6 @@ class ChatApp:
                                 color: white;
                                 padding: 40px;
                             }
-                            
-                            .qr-section {
-                                background: var(--light-color);
-                                padding: 30px;
-                                border-radius: 15px;
-                            }
                         </style>
                     </head>
                     <body>
@@ -659,7 +686,7 @@ class ChatApp:
                                 </div>
                                 
                                 <div class="row g-0">
-                                    <!-- Левая часть: информация и QR-код -->
+                                    <!-- Левая часть: информация -->
                                     <div class="col-lg-4 p-4 border-end">
                                         <div id="loginForm">
                                             <h3 class="mb-4"><i class="bi bi-person-circle"></i> Вход в чат</h3>
@@ -671,31 +698,6 @@ class ChatApp:
                                             <button id="connectButton" class="btn btn-primary btn-lg w-100">
                                                 <i class="bi bi-plug"></i> Подключиться
                                             </button>
-                                        </div>
-                                        
-                                        <hr class="my-4">
-                                        
-                                        <div class="qr-section">
-                                            <h4><i class="bi bi-qr-code"></i> QR-код для друзей</h4>
-                                            <div id="qrCodeContainer" class="text-center my-3">
-                                                <!-- QR-код будет сгенерирован JavaScript -->
-                                            </div>
-                                            <div class="input-group">
-                                                <input type="text" class="form-control" id="shareUrl" readonly>
-                                                <button class="btn btn-outline-secondary" onclick="copyShareUrl()">
-                                                    <i class="bi bi-copy"></i>
-                                                </button>
-                                            </div>
-                                        </div>
-                                        
-                                        <div class="mt-4">
-                                            <h5><i class="bi bi-info-circle"></i> Инструкция:</h5>
-                                            <ol class="small">
-                                                <li class="mb-2">Введите имя пользователя</li>
-                                                <li class="mb-2">Нажмите "Подключиться"</li>
-                                                <li class="mb-2">Создавайте комнаты или выбирайте существующие</li>
-                                                <li>Отправьте QR-код друзьям</li>
-                                            </ol>
                                         </div>
                                     </div>
                                     
@@ -797,7 +799,7 @@ class ChatApp:
         print("  • Объединенный интерфейс")
         print("  • Система комнат")
         print("  • Создание/переименование комнат")
-        print("  • QR-код для доступа")
+        print("  • Общий онлайн счетчик")
         
         uvicorn.run(self.app, host=host, port=port)
 

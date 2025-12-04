@@ -1,4 +1,3 @@
-<!-- templates/chat_enhanced.html -->
 <!DOCTYPE html>
 <html lang="ru">
 <head>
@@ -12,9 +11,6 @@
     
     <!-- Bootstrap Icons -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css">
-    
-    <!-- QR Code library -->
-    <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"></script>
     
     <style>
         :root {
@@ -52,7 +48,7 @@
         .welcome-section {
             background: linear-gradient(135deg, var(--primary-color), #0b5ed7);
             color: white;
-            padding: 25px 40px;
+            padding: 20px 40px;
         }
         
         .main-content {
@@ -113,6 +109,11 @@
             background: var(--light-color);
             padding: 2px 8px;
             border-radius: 10px;
+        }
+        
+        .room-item.active .room-users {
+            background: rgba(255, 255, 255, 0.2);
+            color: white;
         }
         
         .chat-messages {
@@ -196,19 +197,12 @@
             color: var(--success-color);
         }
         
-        .qr-section {
-            padding: 20px;
+        .invite-section {
             background: white;
-            border-radius: 15px;
+            border-radius: 10px;
             margin: 15px;
-            box-shadow: 0 5px 15px rgba(0,0,0,0.05);
-        }
-        
-        #qrCodeContainer {
-            min-height: 200px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
+            padding: 15px;
+            border: 1px solid #dee2e6;
         }
         
         #connectionStatus {
@@ -279,7 +273,7 @@
             
             .sidebar {
                 width: 100%;
-                height: 300px;
+                height: 350px;
             }
             
             .chat-container {
@@ -295,10 +289,14 @@
         <div class="welcome-section">
             <div class="d-flex justify-content-between align-items-center">
                 <div>
-                    <h1 class="h3 mb-2">
+                    <h1 class="h3 mb-1">
                         <i class="bi bi-chat-dots-fill"></i> WebSocket Chat
                     </h1>
-                    <p class="mb-0">Общайтесь в реальном времени с системой комнат</p>
+                    <p class="mb-0 small">
+                        <i class="bi bi-people"></i> Всего онлайн: 
+                        <span id="totalOnlineHeader" class="badge bg-success">0</span>
+                        • Общайтесь в реальном времени
+                    </p>
                 </div>
                 <div id="connectionStatus" class="status-disconnected">
                     <i class="bi bi-x-circle"></i> Не подключено
@@ -357,23 +355,33 @@
                     </div>
                 </div>
                 
-                <!-- QR-код для доступа -->
-                <div class="qr-section mt-auto">
-                    <h6 class="h6 mb-3">
-                        <i class="bi bi-qr-code"></i> Пригласить друга
+                <!-- Секция приглашения (без QR-кода) -->
+                <div class="invite-section mt-auto">
+                    <h6 class="h6 mb-2">
+                        <i class="bi bi-share"></i> Пригласить друга
                     </h6>
-                    <div id="qrCodeContainer" class="mb-3">
-                        <!-- QR-код будет сгенерирован здесь -->
+                    
+                    <!-- Общий онлайн счетчик -->
+                    <div class="mb-2">
+                        <small class="text-muted">
+                            <i class="bi bi-globe"></i> Всего онлайн: 
+                            <span id="totalOnlineCount" class="badge bg-success">0</span>
+                        </small>
                     </div>
-                    <div class="input-group input-group-sm">
+                    
+                    <div class="input-group input-group-sm mb-2">
                         <input type="text" 
                                class="form-control" 
                                id="shareUrl" 
                                readonly
                                value="Подключитесь для получения ссылки">
-                        <button class="btn btn-outline-secondary" onclick="copyShareUrl()">
+                        <button class="btn btn-outline-secondary btn-sm" onclick="copyShareUrl()">
                             <i class="bi bi-copy"></i>
                         </button>
+                    </div>
+                    
+                    <div class="small text-muted">
+                        Скопируйте ссылку и отправьте другу
                     </div>
                 </div>
             </div>
@@ -490,7 +498,7 @@
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
     
     <!-- Основной JavaScript файл -->
-    <script src="{{ url_for('static', path='/js/chat_enhanced.js') }}"></script>
+    <script src="/static/js/chat_enhanced.js"></script>
     
     <script>
         // Функция для копирования ссылки
