@@ -1,6 +1,6 @@
 """
 Приложение чат на WebSocket с использованием FastAPI.
-Соответствует PEP8, использует ООП и функциональный подход.
+Улучшенная версия с комнатами и объединенным интерфейсом.
 """
 
 import asyncio
@@ -10,7 +10,7 @@ from typing import Dict, List, Optional, Set
 from uuid import uuid4
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field, ConfigDict
@@ -24,6 +24,7 @@ class User(BaseModel):
     id: str
     username: str
     joined_at: datetime
+    current_room: Optional[str] = None
     is_online: bool = True
     
     model_config = ConfigDict(
@@ -38,6 +39,7 @@ class User(BaseModel):
             "id": self.id,
             "username": self.username,
             "joined_at": self.joined_at.isoformat() if isinstance(self.joined_at, datetime) else self.joined_at,
+            "current_room": self.current_room,
             "is_online": self.is_online
         }
 
@@ -49,7 +51,8 @@ class Message(BaseModel):
     username: str
     text: str
     timestamp: datetime
-    message_type: str = "message"  # message, join, leave, system
+    room_id: str
+    message_type: str = "message"  # message, join, leave, system, room_create, room_delete
     
     model_config = ConfigDict(
         json_encoders={
@@ -65,6 +68,7 @@ class Message(BaseModel):
             "username": self.username,
             "text": self.text,
             "timestamp": self.timestamp.isoformat() if isinstance(self.timestamp, datetime) else self.timestamp,
+            "room_id": self.room_id,
             "message_type": self.message_type
         }
 
@@ -74,6 +78,9 @@ class ChatRoom(BaseModel):
     id: str
     name: str
     created_at: datetime
+    creator_id: Optional[str] = None
+    is_private: bool = False
+    password: Optional[str] = None
     users: Dict[str, User] = {}
     messages: List[Message] = []
     max_users: int = 50
@@ -83,12 +90,24 @@ class ChatRoom(BaseModel):
             datetime: lambda v: v.isoformat()
         }
     )
+    
+    def to_dict(self) -> dict:
+        """Конвертация в словарь."""
+        return {
+            "id": self.id,
+            "name": self.name,
+            "created_at": self.created_at.isoformat(),
+            "creator_id": self.creator_id,
+            "is_private": self.is_private,
+            "users_count": len(self.users),
+            "max_users": self.max_users
+        }
 
 
 # ==================== МЕНЕДЖЕР СОЕДИНЕНИЙ ====================
 
 class ConnectionManager:
-    """Менеджер WebSocket соединений."""
+    """Менеджер WebSocket соединений с поддержкой комнат."""
     
     def __init__(self):
         """Инициализация менеджера."""
@@ -103,20 +122,130 @@ class ConnectionManager:
     def _create_default_room(self) -> None:
         """Создание комнаты чата по умолчанию."""
         default_room = ChatRoom(
-            id=str(uuid4()),
-            name="Основной чат",
+            id="main",
+            name="📢 Общий чат",
             created_at=datetime.now()
         )
         self.chat_rooms[default_room.id] = default_room
     
+    def create_room(self, name: str, creator_id: Optional[str] = None, is_private: bool = False, password: Optional[str] = None) -> ChatRoom:
+        """Создание новой комнаты."""
+        room_id = str(uuid4())[:8]
+        room = ChatRoom(
+            id=room_id,
+            name=name,
+            created_at=datetime.now(),
+            creator_id=creator_id,
+            is_private=is_private,
+            password=password
+        )
+        self.chat_rooms[room_id] = room
+        return room
+    
+    def delete_room(self, room_id: str, user_id: str) -> bool:
+        """Удаление комнаты (только создателем)."""
+        if room_id == "main":
+            return False  # Нельзя удалить главную комнату
+        
+        if room_id in self.chat_rooms:
+            room = self.chat_rooms[room_id]
+            if room.creator_id == user_id:
+                # Перемещаем всех пользователей в главную комнату
+                for user in list(room.users.values()):
+                    if user.id in self.user_to_connection:
+                        connection_id = self.user_to_connection[user.id]
+                        websocket = self.active_connections.get(connection_id)
+                        if websocket:
+                            asyncio.create_task(self.switch_room(websocket, user.id, "main"))
+                
+                # Удаляем комнату
+                del self.chat_rooms[room_id]
+                return True
+        return False
+    
+    async def switch_room(self, websocket: WebSocket, user_id: str, new_room_id: str) -> bool:
+        """Переключение пользователя в другую комнату."""
+        if new_room_id not in self.chat_rooms:
+            return False
+        
+        user = None
+        old_room_id = None
+        
+        # Находим пользователя и текущую комнату
+        for room in self.chat_rooms.values():
+            if user_id in room.users:
+                user = room.users[user_id]
+                old_room_id = room.id
+                break
+        
+        if not user:
+            return False
+        
+        # Если пользователь уже в этой комнате
+        if old_room_id == new_room_id:
+            return True
+        
+        # Удаляем из старой комнаты
+        old_room = self.chat_rooms[old_room_id]
+        del old_room.users[user_id]
+        
+        # Сообщение об уходе
+        leave_message = Message(
+            id=str(uuid4()),
+            user_id=user_id,
+            username=user.username,
+            text=f"{user.username} покинул комнату",
+            timestamp=datetime.now(),
+            room_id=old_room_id,
+            message_type="leave"
+        )
+        old_room.messages.append(leave_message)
+        
+        # Добавляем в новую комнату
+        new_room = self.chat_rooms[new_room_id]
+        user.current_room = new_room_id
+        new_room.users[user_id] = user
+        
+        # Сообщение о входе
+        join_message = Message(
+            id=str(uuid4()),
+            user_id=user_id,
+            username=user.username,
+            text=f"{user.username} присоединился к комнате",
+            timestamp=datetime.now(),
+            room_id=new_room_id,
+            message_type="join"
+        )
+        new_room.messages.append(join_message)
+        
+        # Отправляем обновления
+        await self.broadcast_to_room(
+            room_id=old_room_id,
+            message=leave_message.to_dict(),
+            exclude_user_id=user_id
+        )
+        
+        await self.broadcast_to_room(
+            room_id=new_room_id,
+            message=join_message.to_dict(),
+            exclude_user_id=user_id
+        )
+        
+        # Отправляем историю новой комнаты
+        await self.send_personal_history(websocket, new_room.messages[-50:])
+        
+        # Отправляем обновленные списки пользователей
+        await self.send_online_users(old_room_id)
+        await self.send_online_users(new_room_id)
+        
+        # Отправляем обновленный список комнат
+        await self.send_room_list(user_id)
+        
+        return True
+    
     async def connect(self, websocket: WebSocket, user_id: str, username: str) -> None:
         """
         Подключение нового пользователя.
-        
-        Args:
-            websocket: WebSocket соединение
-            user_id: ID пользователя
-            username: Имя пользователя
         """
         await websocket.accept()
         connection_id = str(uuid4())
@@ -126,86 +255,81 @@ class ConnectionManager:
         self.user_to_connection[user_id] = connection_id
         self.connection_to_user[connection_id] = user_id
         
-        # Добавляем пользователя в комнату по умолчанию
-        default_room_id = list(self.chat_rooms.keys())[0]
-        room = self.chat_rooms[default_room_id]
+        # Добавляем пользователя в главную комнату
+        room = self.chat_rooms["main"]
         
         user = User(
             id=user_id,
             username=username,
-            joined_at=datetime.now()
+            joined_at=datetime.now(),
+            current_room="main"
         )
         
         room.users[user_id] = user
         
-        print(f"✅ Пользователь подключен: {username} (Всего онлайн: {len(self.active_connections)})")
+        print(f"✅ Пользователь подключен: {username}")
         
-        # Отправляем сообщение о подключении
+        # Сообщение о подключении
         join_message = Message(
             id=str(uuid4()),
             user_id=user_id,
             username=username,
             text=f"{username} присоединился к чату",
             timestamp=datetime.now(),
+            room_id="main",
             message_type="join"
         )
         
         room.messages.append(join_message)
         
-        # Преобразуем сообщение для отправки
-        message_dict = join_message.to_dict()
-        
-        # Отправляем уведомление всем в комнате
+        # Отправляем уведомление
         await self.broadcast_to_room(
-            room_id=default_room_id,
-            message=message_dict,
+            room_id="main",
+            message=join_message.to_dict(),
             exclude_user_id=user_id
         )
         
-        # Отправляем историю сообщений новому пользователю
+        # Отправляем историю и данные
         await self.send_personal_history(websocket, room.messages[-50:])
-        
-        # НЕМЕДЛЕННО отправляем список онлайн пользователей
-        await self.send_online_users(room_id=default_room_id)
+        await self.send_online_users("main")
+        await self.send_room_list(user_id)
     
     async def disconnect(self, connection_id: str) -> None:
         """
         Отключение пользователя.
-        
-        Args:
-            connection_id: ID соединения
         """
         if connection_id in self.connection_to_user:
             user_id = self.connection_to_user[connection_id]
             
-            # Находим комнату пользователя
+            # Находим пользователя и комнату
             for room in self.chat_rooms.values():
                 if user_id in room.users:
                     user = room.users[user_id]
                     
-                    # Создаем сообщение об отключении
+                    # Сообщение об отключении
                     leave_message = Message(
                         id=str(uuid4()),
                         user_id=user_id,
                         username=user.username,
                         text=f"{user.username} покинул чат",
                         timestamp=datetime.now(),
+                        room_id=room.id,
                         message_type="leave"
                     )
                     
                     room.messages.append(leave_message)
                     
-                    # Удаляем пользователя из комнаты
+                    # Удаляем пользователя
                     del room.users[user_id]
                     
-                    # Отправляем уведомление всем
+                    # Отправляем уведомление
                     await self.broadcast_to_room(
                         room_id=room.id,
                         message=leave_message.to_dict()
                     )
                     
-                    # Обновляем список онлайн пользователей
-                    await self.send_online_users(room_id=room.id)
+                    # Обновляем список онлайн
+                    await self.send_online_users(room.id)
                     break
             
             # Удаляем соединение
@@ -216,30 +340,15 @@ class ConnectionManager:
         if connection_id in self.active_connections:
             del self.active_connections[connection_id]
         
-        print(f"❌ Пользователь отключен (Осталось онлайн: {len(self.active_connections)})")
+        print(f"❌ Пользователь отключен")
     
     async def send_personal_message(self, websocket: WebSocket, message: dict) -> None:
-        """
-        Отправка личного сообщения.
-        
-        Args:
-            websocket: WebSocket соединение
-            message: Сообщение для отправки
-        """
+        """Отправка личного сообщения."""
         await websocket.send_json(message)
     
     async def send_personal_history(self, websocket: WebSocket, messages: List[Message]) -> None:
-        """
-        Отправка истории сообщений.
-        
-        Args:
-            websocket: WebSocket соединение
-            messages: Список сообщений
-        """
-        # Преобразуем сообщения в JSON-сериализуемый формат
-        history_data = []
-        for msg in messages:
-            history_data.append(msg.to_dict())
+        """Отправка истории сообщений."""
+        history_data = [msg.to_dict() for msg in messages]
         
         history_message = {
             "type": "history",
@@ -247,15 +356,29 @@ class ConnectionManager:
         }
         await websocket.send_json(history_message)
     
-    async def broadcast_to_room(self, room_id: str, message: dict, exclude_user_id: Optional[str] = None) -> None:
-        """
-        Рассылка сообщения всем в комнате.
+    async def send_room_list(self, user_id: str) -> None:
+        """Отправка списка комнат пользователю."""
+        if user_id not in self.user_to_connection:
+            return
         
-        Args:
-            room_id: ID комнаты
-            message: Сообщение для рассылки
-            exclude_user_id: ID пользователя для исключения
-        """
+        connection_id = self.user_to_connection[user_id]
+        if connection_id not in self.active_connections:
+            return
+        
+        rooms_list = [room.to_dict() for room in self.chat_rooms.values()]
+        
+        room_message = {
+            "type": "room_list",
+            "data": rooms_list
+        }
+        
+        try:
+            await self.active_connections[connection_id].send_json(room_message)
+        except:
+            pass
+    
+    async def broadcast_to_room(self, room_id: str, message: dict, exclude_user_id: Optional[str] = None) -> None:
+        """Рассылка сообщения всем в комнате."""
         if room_id not in self.chat_rooms:
             return
         
@@ -284,31 +407,23 @@ class ConnectionManager:
             await self.disconnect(connection_id)
     
     async def send_online_users(self, room_id: str) -> None:
-        """
-        Отправка списка онлайн пользователей.
-        
-        Args:
-            room_id: ID комнаты
-        """
+        """Отправка списка онлайн пользователей в комнате."""
         if room_id not in self.chat_rooms:
             return
         
         room = self.chat_rooms[room_id]
         
-        # Преобразуем пользователей в JSON-сериализуемый формат
         online_users = []
         for user in room.users.values():
-            # Проверяем, что пользователь действительно онлайн (есть активное соединение)
             if user.id in self.user_to_connection:
-                user_dict = user.to_dict()
-                online_users.append(user_dict)
+                online_users.append(user.to_dict())
         
         online_message = {
             "type": "online_users",
-            "data": online_users
+            "data": online_users,
+            "room_id": room_id
         }
         
-        # Рассылаем всем в комнате
         disconnected_connections = []
         
         for user_id in room.users:
@@ -325,13 +440,7 @@ class ConnectionManager:
             await self.disconnect(connection_id)
     
     async def handle_message(self, websocket: WebSocket, data: dict) -> None:
-        """
-        Обработка входящего сообщения.
-        
-        Args:
-            websocket: WebSocket соединение
-            data: Данные сообщения
-        """
+        """Обработка входящего сообщения."""
         connection_id = None
         for cid, ws in self.active_connections.items():
             if ws == websocket:
@@ -343,66 +452,117 @@ class ConnectionManager:
         
         user_id = self.connection_to_user[connection_id]
         
-        # Находим комнату пользователя
-        user_room = None
+        # Находим пользователя
+        user = None
+        current_room_id = None
         for room in self.chat_rooms.values():
             if user_id in room.users:
-                user_room = room
+                user = room.users[user_id]
+                current_room_id = room.id
                 break
         
-        if not user_room:
+        if not user or not current_room_id:
             return
         
-        # Создаем сообщение
-        message = Message(
-            id=str(uuid4()),
-            user_id=user_id,
-            username=user_room.users[user_id].username,
-            text=data.get("text", "").strip(),
-            timestamp=datetime.now(),
-            message_type="message"
-        )
+        # Обработка разных типов сообщений
+        message_type = data.get("type", "message")
         
-        # Проверяем сообщение
-        if not message.text:
-            return
-        
-        # Сохраняем сообщение
-        user_room.messages.append(message)
-        
-        # Ограничиваем историю сообщений
-        if len(user_room.messages) > 1000:
-            user_room.messages = user_room.messages[-500:]
-        
-        # Преобразуем сообщение для отправки
-        message_dict = message.to_dict()
-        
-        # Рассылаем сообщение
-        await self.broadcast_to_room(
-            room_id=user_room.id,
-            message=message_dict
-        )
-    
-    def get_room_info(self, room_id: str) -> Optional[dict]:
-        """
-        Получение информации о комнате.
-        
-        Args:
-            room_id: ID комнаты
+        if message_type == "message":
+            # Обычное сообщение
+            text = data.get("text", "").strip()
+            if not text:
+                return
             
-        Returns:
-            Информация о комнате или None
-        """
-        if room_id in self.chat_rooms:
-            room = self.chat_rooms[room_id]
-            return {
-                "id": room.id,
-                "name": room.name,
-                "users_count": len(room.users),
-                "messages_count": len(room.messages),
-                "created_at": room.created_at.isoformat()  # Преобразуем в строку
-            }
-        return None
+            message = Message(
+                id=str(uuid4()),
+                user_id=user_id,
+                username=user.username,
+                text=text,
+                timestamp=datetime.now(),
+                room_id=current_room_id,
+                message_type="message"
+            )
+            
+            room = self.chat_rooms[current_room_id]
+            room.messages.append(message)
+            
+            if len(room.messages) > 1000:
+                room.messages = room.messages[-500:]
+            
+            await self.broadcast_to_room(
+                room_id=current_room_id,
+                message=message.to_dict()
+            )
+        
+        elif message_type == "create_room":
+            # Создание новой комнаты
+            room_name = data.get("room_name", "").strip()
+            if room_name and len(room_name) >= 2:
+                new_room = self.create_room(room_name, user_id)
+                
+                # Системное сообщение
+                system_message = Message(
+                    id=str(uuid4()),
+                    user_id=user_id,
+                    username=user.username,
+                    text=f"Создана новая комната: {room_name}",
+                    timestamp=datetime.now(),
+                    room_id=current_room_id,
+                    message_type="system"
+                )
+                
+                room = self.chat_rooms[current_room_id]
+                room.messages.append(system_message)
+                
+                await self.broadcast_to_room(
+                    room_id=current_room_id,
+                    message=system_message.to_dict()
+                )
+                
+                # Отправляем обновленный список комнат всем
+                for room in self.chat_rooms.values():
+                    for uid in room.users:
+                        await self.send_room_list(uid)
+        
+        elif message_type == "switch_room":
+            # Переключение комнаты
+            target_room_id = data.get("room_id", "")
+            if target_room_id and target_room_id in self.chat_rooms:
+                await self.switch_room(websocket, user_id, target_room_id)
+        
+        elif message_type == "rename_room":
+            # Переименование комнаты
+            room_id = data.get("room_id", "")
+            new_name = data.get("new_name", "").strip()
+            
+            if room_id in self.chat_rooms and new_name and len(new_name) >= 2:
+                room = self.chat_rooms[room_id]
+                if room.creator_id == user_id:  # Только создатель может переименовать
+                    old_name = room.name
+                    room.name = new_name
+                    
+                    # Системное сообщение
+                    system_message = Message(
+                        id=str(uuid4()),
+                        user_id=user_id,
+                        username=user.username,
+                        text=f"Комната переименована: {old_name} → {new_name}",
+                        timestamp=datetime.now(),
+                        room_id=room_id,
+                        message_type="system"
+                    )
+                    
+                    room.messages.append(system_message)
+                    
+                    await self.broadcast_to_room(
+                        room_id=room_id,
+                        message=system_message.to_dict()
+                    )
+                    
+                    # Обновляем список комнат для всех
+                    for room in self.chat_rooms.values():
+                        for uid in room.users:
+                            await self.send_room_list(uid)
 
 
 # ==================== ПРИЛОЖЕНИЕ FASTAPI ====================
@@ -413,9 +573,9 @@ class ChatApp:
     def __init__(self):
         """Инициализация приложения."""
         self.app = FastAPI(
-            title="WebSocket Chat",
-            description="Приложение чата на WebSocket",
-            version="1.0.0"
+            title="WebSocket Chat with Rooms",
+            description="Приложение чата на WebSocket с поддержкой комнат",
+            version="2.0.0"
         )
         
         self.manager = ConnectionManager()
@@ -435,72 +595,154 @@ class ChatApp:
         
         @self.app.get("/", response_class=HTMLResponse)
         async def home(request: Request):
-            """Главная страница."""
+            """Главная страница с объединенным интерфейсом."""
             try:
                 return self.templates.TemplateResponse(
-                    "index.html",
+                    "chat_enhanced.html",  # Новый шаблон
                     {"request": request}
                 )
             except Exception:
                 return HTMLResponse("""
+                    <!DOCTYPE html>
                     <html>
-                        <head><title>WebSocket Chat</title></head>
-                        <body>
-                            <h1>WebSocket Chat</h1>
-                            <p><a href="/chat">Перейти в чат</a></p>
-                        </body>
-                    </html>
-                """)
-        
-        @self.app.get("/chat", response_class=HTMLResponse)
-        async def chat_page(request: Request):
-            """Страница чата."""
-            try:
-                return self.templates.TemplateResponse(
-                    "chat.html",
-                    {"request": request}
-                )
-            except Exception:
-                return HTMLResponse("""
-                    <html>
-                        <head>
-                            <title>Чат</title>
-                            <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-                            <style>
-                                body { padding: 20px; }
-                                .chat-container { max-width: 800px; margin: 0 auto; }
-                            </style>
-                        </head>
-                        <body>
+                    <head>
+                        <title>WebSocket Chat with Rooms</title>
+                        <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+                        <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css">
+                        <style>
+                            :root {
+                                --primary-color: #0d6efd;
+                                --secondary-color: #6c757d;
+                                --success-color: #198754;
+                                --danger-color: #dc3545;
+                                --dark-color: #212529;
+                                --light-color: #f8f9fa;
+                            }
+                            
+                            body {
+                                font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+                                background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+                                min-height: 100vh;
+                            }
+                            
+                            .chat-container {
+                                max-width: 1400px;
+                                margin: 20px auto;
+                                background: white;
+                                border-radius: 20px;
+                                box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+                                overflow: hidden;
+                            }
+                            
+                            .welcome-section {
+                                background: linear-gradient(135deg, var(--primary-color), #0b5ed7);
+                                color: white;
+                                padding: 40px;
+                            }
+                            
+                            .qr-section {
+                                background: var(--light-color);
+                                padding: 30px;
+                                border-radius: 15px;
+                            }
+                        </style>
+                    </head>
+                    <body>
+                        <div class="container py-5">
                             <div class="chat-container">
-                                <h1>Веб-чат</h1>
-                                <p>Файл chat.html не найден. Создайте шаблон или используйте базовый интерфейс.</p>
-                                <div id="chatApp"></div>
+                                <!-- Шапка с приветствием -->
+                                <div class="welcome-section text-center">
+                                    <h1 class="display-4 fw-bold mb-3">
+                                        <i class="bi bi-chat-dots-fill"></i> WebSocket Chat
+                                    </h1>
+                                    <p class="lead mb-4">Реальный чат с комнатами и WebSocket</p>
+                                </div>
+                                
+                                <div class="row g-0">
+                                    <!-- Левая часть: информация и QR-код -->
+                                    <div class="col-lg-4 p-4 border-end">
+                                        <div id="loginForm">
+                                            <h3 class="mb-4"><i class="bi bi-person-circle"></i> Вход в чат</h3>
+                                            <div class="mb-3">
+                                                <input type="text" class="form-control form-control-lg" 
+                                                       id="username" placeholder="Ваше имя" maxlength="20">
+                                                <div class="form-text">2-20 символов (только буквы, цифры, пробелы)</div>
+                                            </div>
+                                            <button id="connectButton" class="btn btn-primary btn-lg w-100">
+                                                <i class="bi bi-plug"></i> Подключиться
+                                            </button>
+                                        </div>
+                                        
+                                        <hr class="my-4">
+                                        
+                                        <div class="qr-section">
+                                            <h4><i class="bi bi-qr-code"></i> QR-код для друзей</h4>
+                                            <div id="qrCodeContainer" class="text-center my-3">
+                                                <!-- QR-код будет сгенерирован JavaScript -->
+                                            </div>
+                                            <div class="input-group">
+                                                <input type="text" class="form-control" id="shareUrl" readonly>
+                                                <button class="btn btn-outline-secondary" onclick="copyShareUrl()">
+                                                    <i class="bi bi-copy"></i>
+                                                </button>
+                                            </div>
+                                        </div>
+                                        
+                                        <div class="mt-4">
+                                            <h5><i class="bi bi-info-circle"></i> Инструкция:</h5>
+                                            <ol class="small">
+                                                <li class="mb-2">Введите имя пользователя</li>
+                                                <li class="mb-2">Нажмите "Подключиться"</li>
+                                                <li class="mb-2">Создавайте комнаты или выбирайте существующие</li>
+                                                <li>Отправьте QR-код друзьям</li>
+                                            </ol>
+                                        </div>
+                                    </div>
+                                    
+                                    <!-- Правая часть: чат -->
+                                    <div class="col-lg-8 p-4">
+                                        <div id="chatInterface" style="display: none;">
+                                            <!-- Здесь будет загружен основной интерфейс чата -->
+                                        </div>
+                                    </div>
+                                </div>
                             </div>
-                            <script src="/static/js/chat.js"></script>
-                        </body>
+                        </div>
+                        
+                        <script src="/static/js/chat_enhanced.js"></script>
+                    </body>
                     </html>
                 """)
         
         @self.app.get("/api/rooms")
         async def get_rooms():
-            """Получить список комнат."""
-            rooms_info = [
-                self.manager.get_room_info(room_id)
-                for room_id in self.manager.chat_rooms
-            ]
-            return {
+            """Получить список всех комнат."""
+            rooms_list = [room.to_dict() for room in self.manager.chat_rooms.values()]
+            return JSONResponse({
                 "status": "success",
-                "rooms": rooms_info
-            }
+                "rooms": rooms_list
+            })
         
         @self.app.get("/api/room/{room_id}")
         async def get_room_info(room_id: str):
             """Получить информацию о комнате."""
-            room_info = self.manager.get_room_info(room_id)
-            if not room_info:
-                raise HTTPException(status_code=404, detail="Комната не найдена")
-            return room_info
+            if room_id in self.manager.chat_rooms:
+                room = self.manager.chat_rooms[room_id]
+                return JSONResponse(room.to_dict())
+            raise HTTPException(status_code=404, detail="Комната не найдена")
+        
+        @self.app.post("/api/room/create")
+        async def create_room(request: Request):
+            """Создать новую комнату (HTTP API)."""
+            data = await request.json()
+            room_name = data.get("name", "").strip()
+            creator_id = data.get("creator_id")
+            
+            if not room_name or len(room_name) < 2:
+                raise HTTPException(status_code=400, detail="Название комнаты должно быть минимум 2 символа")
+            
+            room = self.manager.create_room(room_name, creator_id)
+            return JSONResponse({"status": "success", "room": room.to_dict()})
         
         @self.app.websocket("/ws/{user_id}/{username}")
         async def websocket_endpoint(
@@ -510,36 +752,21 @@ class ChatApp:
         ):
             """
             WebSocket endpoint для чата.
-            
-            Args:
-                websocket: WebSocket соединение
-                user_id: ID пользователя
-                username: Имя пользователя
             """
-            # Декодируем username из URL
             import urllib.parse
             username = urllib.parse.unquote(username)
             
-            print(f"🔗 Попытка подключения: {username} (ID: {user_id})")
+            print(f"🔗 Подключение: {username}")
             
-            # Подключаем пользователя
             await self.manager.connect(websocket, user_id, username)
             
             try:
                 while True:
-                    # Ожидаем сообщения от клиента
                     data = await websocket.receive_json()
-                    
-                    # Обрабатываем сообщение
-                    if data.get("type") == "message":
-                        await self.manager.handle_message(websocket, data)
-                    elif data.get("type") == "ping":
-                        # Отвечаем на ping
-                        await websocket.send_json({"type": "pong"})
+                    await self.manager.handle_message(websocket, data)
                     
             except WebSocketDisconnect as e:
-                print(f"🔌 Отключение: {username} - {e}")
-                # Обработка отключения
+                print(f"🔌 Отключение: {username}")
                 connection_id = None
                 for cid, ws in self.manager.active_connections.items():
                     if ws == websocket:
@@ -549,8 +776,7 @@ class ChatApp:
                 if connection_id:
                     await self.manager.disconnect(connection_id)
             except Exception as e:
-                print(f"❌ Ошибка WebSocket: {e}")
-                # Находим connection_id для отключения
+                print(f"❌ Ошибка: {e}")
                 connection_id = None
                 for cid, ws in self.manager.active_connections.items():
                     if ws == websocket:
@@ -560,24 +786,18 @@ class ChatApp:
                 if connection_id:
                     await self.manager.disconnect(connection_id)
     
-    def run(self, host: str = "127.0.0.1", port: int = 8000):
+    def run(self, host: str = "0.0.0.0", port: int = 8000):
         """
         Запуск приложения.
-        
-        Args:
-            host: Хост для запуска
-            port: Порт для запуска
         """
-        print("🚀 Запуск WebSocket Chat приложения")
+        print("🚀 Запуск WebSocket Chat с комнатами")
         print(f"🌐 Адрес: http://{host}:{port}")
-        print(f"📖 Документация: http://{host}:{port}/docs")
-        print(f"💬 Чат: http://{host}:{port}/chat")
-        print("\n🔧 Доступные endpoints:")
-        print(f"  GET  /              - Главная страница")
-        print(f"  GET  /chat          - Страница чата")
-        print(f"  GET  /api/rooms     - Список комнат")
-        print(f"  GET  /api/room/{{id}} - Информация о комнате")
-        print(f"  WS   /ws/{{user_id}}/{{username}} - WebSocket для чата")
+        print(f"💬 Чат: http://{host}:{port}")
+        print("\n🎯 Особенности:")
+        print("  • Объединенный интерфейс")
+        print("  • Система комнат")
+        print("  • Создание/переименование комнат")
+        print("  • QR-код для доступа")
         
         uvicorn.run(self.app, host=host, port=port)
 
@@ -587,12 +807,6 @@ class ChatApp:
 def validate_username(username: str) -> tuple[bool, str]:
     """
     Валидация имени пользователя.
-    
-    Args:
-        username: Имя пользователя для валидации
-        
-    Returns:
-        Кортеж (валидность, сообщение об ошибке)
     """
     if not username or len(username.strip()) == 0:
         return False, "Имя пользователя не может быть пустым"
@@ -605,7 +819,6 @@ def validate_username(username: str) -> tuple[bool, str]:
     if len(username) > 20:
         return False, "Имя пользователя не должно превышать 20 символов"
     
-    # Проверка на разрешенные символы
     import re
     if not re.match(r'^[a-zA-Z0-9_\- ]+$', username):
         return False, "Имя пользователя может содержать только буквы, цифры, пробелы, дефисы и подчеркивания"
@@ -613,48 +826,16 @@ def validate_username(username: str) -> tuple[bool, str]:
     return True, ""
 
 
-def filter_messages_by_user(messages: List[Message], user_id: str) -> List[Message]:
-    """
-    Фильтрация сообщений по пользователю.
-    
-    Args:
-        messages: Список сообщений
-        user_id: ID пользователя
-        
-    Returns:
-        Отфильтрованный список сообщений
-    """
-    # Функциональный подход с filter
-    return list(filter(lambda msg: msg.user_id == user_id, messages))
-
-
-def format_message_for_display(message: Message) -> dict:
-    """
-    Форматирование сообщения для отображения.
-    
-    Args:
-        message: Сообщение для форматирования
-        
-    Returns:
-        Отформатированное сообщение
-    """
-    return {
-        "id": message.id,
-        "username": message.username,
-        "text": message.text,
-        "timestamp": message.timestamp.strftime("%H:%M:%S"),
-        "type": message.message_type,
-        "is_own": False  # Будет установлено на клиенте
-    }
+def filter_rooms_by_creator(rooms: List[ChatRoom], creator_id: str) -> List[ChatRoom]:
+    """Фильтрация комнат по создателю."""
+    return list(filter(lambda room: room.creator_id == creator_id, rooms))
 
 
 # ==================== ЗАПУСК ПРИЛОЖЕНИЯ ====================
 
 if __name__ == "__main__":
-    # Демонстрация функционального подхода
     print("🔧 Демонстрация функционального программирования:")
     
-    # Тест валидации имен пользователей
     test_usernames = ["", "a", "valid_user", "user@name", "very_long_username_that_exceeds_limit"]
     
     for username in test_usernames:
@@ -663,6 +844,5 @@ if __name__ == "__main__":
     
     print()
     
-    # Запуск приложения
     app = ChatApp()
     app.run()
