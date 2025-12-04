@@ -1,0 +1,252 @@
+{% extends 'base.html' %}
+
+{% block title %}WebSocket Chat - Главная{% endblock %}
+
+{% block content %}
+<div class="container">
+    <div class="row justify-content-center">
+        <div class="col-lg-10">
+            <!-- Герой секция -->
+            <div class="hero-section text-center p-5 mb-5 rounded" 
+                 style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white;">
+                <h1 class="display-4 fw-bold mb-3">
+                    <i class="bi bi-chat-dots-fill"></i> WebSocket Chat
+                </h1>
+                <p class="lead mb-4">
+                    Реальное время. Реальное общение. Настоящий WebSocket.
+                </p>
+                <a href="/chat" class="btn btn-light btn-lg px-4">
+                    <i class="bi bi-arrow-right-circle"></i> Начать общение
+                </a>
+            </div>
+
+            <!-- Особенности -->
+            <div class="row mb-5">
+                <div class="col-md-4 mb-4">
+                    <div class="card h-100 text-center">
+                        <div class="card-body">
+                            <div class="feature-icon mb-3">
+                                <i class="bi bi-lightning-charge display-4 text-primary"></i>
+                            </div>
+                            <h3 class="h4 mb-3">Мгновенные сообщения</h3>
+                            <p class="text-muted">
+                                Отправляйте и получайте сообщения в реальном времени 
+                                без обновления страницы
+                            </p>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="col-md-4 mb-4">
+                    <div class="card h-100 text-center">
+                        <div class="card-body">
+                            <div class="feature-icon mb-3">
+                                <i class="bi bi-people display-4 text-success"></i>
+                            </div>
+                            <h3 class="h4 mb-3">Многопользовательский</h3>
+                            <p class="text-muted">
+                                Общайтесь с несколькими пользователями одновременно. 
+                                Видите кто онлайн
+                            </p>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="col-md-4 mb-4">
+                    <div class="card h-100 text-center">
+                        <div class="card-body">
+                            <div class="feature-icon mb-3">
+                                <i class="bi bi-code-slash display-4 text-warning"></i>
+                            </div>
+                            <h3 class="h4 mb-3">Современные технологии</h3>
+                            <p class="text-muted">
+                                Использует FastAPI, WebSocket, Bootstrap 5 
+                                и современные веб-стандарты
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Инструкция -->
+            <div class="card mb-5">
+                <div class="card-body">
+                    <h2 class="card-title h3 mb-4">
+                        <i class="bi bi-play-circle"></i> Как начать?
+                    </h2>
+                    
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <div class="d-flex">
+                                <div class="flex-shrink-0">
+                                    <span class="badge bg-primary rounded-circle p-2 me-3">1</span>
+                                </div>
+                                <div>
+                                    <h4 class="h5">Перейдите в чат</h4>
+                                    <p class="text-muted mb-0">
+                                        Нажмите кнопку "Начать общение" или перейдите 
+                                        по ссылке <a href="/chat">/chat</a>
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div class="col-md-6 mb-3">
+                            <div class="d-flex">
+                                <div class="flex-shrink-0">
+                                    <span class="badge bg-primary rounded-circle p-2 me-3">2</span>
+                                </div>
+                                <div>
+                                    <h4 class="h5">Введите имя</h4>
+                                    <p class="text-muted mb-0">
+                                        Придумайте имя пользователя (от 2 до 20 символов) 
+                                        и нажмите "Подключиться"
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div class="col-md-6 mb-3">
+                            <div class="d-flex">
+                                <div class="flex-shrink-0">
+                                    <span class="badge bg-primary rounded-circle p-2 me-3">3</span>
+                                </div>
+                                <div>
+                                    <h4 class="h5">Начните общаться</h4>
+                                    <p class="text-muted mb-0">
+                                        Вводите сообщения и нажимайте Enter для отправки. 
+                                        Видите других пользователей онлайн
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div class="col-md-6 mb-3">
+                            <div class="d-flex">
+                                <div class="flex-shrink-0">
+                                    <span class="badge bg-primary rounded-circle p-2 me-3">4</span>
+                                </div>
+                                <div>
+                                    <h4 class="h5">Тестируйте</h4>
+                                    <p class="text-muted mb-0">
+                                        Откройте несколько вкладок/браузеров 
+                                        для тестирования чата между пользователями
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Технологии -->
+            <div class="card">
+                <div class="card-body">
+                    <h2 class="card-title h3 mb-4">
+                        <i class="bi bi-tools"></i> Используемые технологии
+                    </h2>
+                    
+                    <div class="row text-center">
+                        <div class="col-md-3 mb-3">
+                            <div class="p-3 border rounded">
+                                <i class="bi bi-lightning-charge-fill display-6 text-danger"></i>
+                                <h4 class="h6 mt-2">FastAPI</h4>
+                                <small class="text-muted">Современный Python фреймворк</small>
+                            </div>
+                        </div>
+                        
+                        <div class="col-md-3 mb-3">
+                            <div class="p-3 border rounded">
+                                <i class="bi bi-wifi display-6 text-primary"></i>
+                                <h4 class="h6 mt-2">WebSocket</h4>
+                                <small class="text-muted">Двусторонняя реальная связь</small>
+                            </div>
+                        </div>
+                        
+                        <div class="col-md-3 mb-3">
+                            <div class="p-3 border rounded">
+                                <i class="bi bi-bootstrap display-6 text-purple"></i>
+                                <h4 class="h6 mt-2">Bootstrap 5</h4>
+                                <small class="text-muted">Адаптивный дизайн</small>
+                            </div>
+                        </div>
+                        
+                        <div class="col-md-3 mb-3">
+                            <div class="p-3 border rounded">
+                                <i class="bi bi-filetype-js display-6 text-warning"></i>
+                                <h4 class="h6 mt-2">JavaScript</h4>
+                                <small class="text-muted">Клиентская логика</small>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="mt-4">
+                        <h5 class="h6 mb-3">Принципы разработки:</h5>
+                        <div class="d-flex flex-wrap gap-2">
+                            <span class="badge bg-primary">PEP8</span>
+                            <span class="badge bg-success">ООП</span>
+                            <span class="badge bg-info">SOLID</span>
+                            <span class="badge bg-warning">Функциональное программирование</span>
+                            <span class="badge bg-danger">Чистый код</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- API информация -->
+            <div class="card mt-4">
+                <div class="card-body">
+                    <h2 class="card-title h3 mb-4">
+                        <i class="bi bi-plug"></i> API Endpoints
+                    </h2>
+                    
+                    <div class="table-responsive">
+                        <table class="table table-hover">
+                            <thead>
+                                <tr>
+                                    <th>Метод</th>
+                                    <th>Путь</th>
+                                    <th>Описание</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td><span class="badge bg-primary">GET</span></td>
+                                    <td><code>/</code></td>
+                                    <td>Главная страница (эта)</td>
+                                </tr>
+                                <tr>
+                                    <td><span class="badge bg-primary">GET</span></td>
+                                    <td><code>/chat</code></td>
+                                    <td>Страница чата</td>
+                                </tr>
+                                <tr>
+                                    <td><span class="badge bg-primary">GET</span></td>
+                                    <td><code>/api/rooms</code></td>
+                                    <td>Список комнат чата</td>
+                                </tr>
+                                <tr>
+                                    <td><span class="badge bg-primary">GET</span></td>
+                                    <td><code>/api/room/{id}</code></td>
+                                    <td>Информация о комнате</td>
+                                </tr>
+                                <tr>
+                                    <td><span class="badge bg-success">WS</span></td>
+                                    <td><code>/ws/{user_id}/{username}</code></td>
+                                    <td>WebSocket для чата</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    
+                    <div class="alert alert-info mt-3">
+                        <i class="bi bi-info-circle"></i>
+                        <strong>Swagger документация</strong> доступна по адресу 
+                        <a href="/docs" class="alert-link">/docs</a> после запуска сервера
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
