@@ -1,0 +1,64 @@
+{% extends 'base.html' %}
+
+{% block title %}Главная - {{ config.SITE_NAME }}{% endblock %}
+
+{% block content %}
+    <!-- Герой-секция -->
+    <section class="hero py-5">
+        <div class="container text-center">
+            <h1 class="display-4 fw-bold mb-4">Добро пожаловать!</h1>
+            <p class="lead mb-4">Это пример использования Bootstrap с Flask</p>
+            <a href="#cards" class="btn btn-light btn-lg">
+                <i class="bi bi-arrow-down-circle"></i> Смотреть карточки
+            </a>
+        </div>
+    </section>
+
+    <!-- Карточки -->
+    <div id="cards" class="container my-5">
+        <h2 class="text-center mb-4">Наши карточки</h2>
+        <div class="row justify-content-center">
+            {% for card in cards %}
+            <div class="{{ card.col_class }} mb-4">
+                <div class="card h-100">
+                    <div class="card-body text-center d-flex flex-column">
+                        <h3 class="card-title h4">{{ card.title }}</h3>
+                        <p class="card-text flex-grow-1 mt-3">
+                            {{ card.description }}
+                        </p>
+                        <div class="mt-4">
+                            {% for button in card.buttons %}
+                            <a href="#" class="btn {{ button.class }} me-2 mb-2">
+                                {{ button.text }}
+                            </a>
+                            {% endfor %}
+                        </div>
+                    </div>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+
+    <!-- Информация -->
+    <div class="container mb-5">
+        <div class="row justify-content-center">
+            <div class="col-lg-8">
+                <div class="card border-primary">
+                    <div class="card-body text-center">
+                        <h3 class="card-title">
+                            <i class="bi bi-info-circle text-primary"></i> О проекте
+                        </h3>
+                        <p class="card-text mt-3">
+                            Этот сайт создан для демонстрации возможностей Flask и Bootstrap 5.
+                            Код написан с соблюдением PEP8 и лучших практик разработки.
+                        </p>
+                        <a href="{{ url_for('about') }}" class="btn btn-outline-primary mt-3">
+                            <i class="bi bi-arrow-right"></i> Узнать больше о нас
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+{% endblock %}

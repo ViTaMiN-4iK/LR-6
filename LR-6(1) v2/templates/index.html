@@ -1,0 +1,151 @@
+{% extends 'base.html' %}
+
+{% block title %}Hello World - Flask{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-lg-8">
+        <!-- Приветствие -->
+        <div class="hero-section rounded p-5 mb-5 text-center">
+            <h1 class="display-4 mb-4">👋 Hello World!</h1>
+            <p class="lead">Простое Flask приложение для демонстрации</p>
+        </div>
+        
+        <!-- Основное приветствие -->
+        <div class="card shadow mb-5">
+            <div class="card-body text-center p-5">
+                <div class="greeting-box text-primary mb-4">
+                    {{ greeting }}
+                </div>
+                
+                <p class="text-muted mb-4">
+                    Это ваше персональное приветствие от Flask приложения
+                </p>
+                
+                <div class="mt-4">
+                    <span class="badge bg-info language-badge me-2">
+                        <i class="bi bi-translate"></i> Мультиязычность
+                    </span>
+                    <span class="badge bg-success language-badge">
+                        <i class="bi bi-code-slash"></i> REST API
+                    </span>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Форма для кастомного приветствия -->
+        <div class="card shadow">
+            <div class="card-body">
+                <h3 class="card-title mb-4">
+                    <i class="bi bi-chat-left-text"></i> Создайте своё приветствие
+                </h3>
+                
+                <form id="greetingForm">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label for="name" class="form-label">Ваше имя</label>
+                            <input type="text" 
+                                   class="form-control" 
+                                   id="name" 
+                                   placeholder="Введите ваше имя"
+                                   value="{{ request.args.get('name', '') }}">
+                        </div>
+                        
+                        <div class="col-md-6">
+                            <label for="language" class="form-label">Язык</label>
+                            <select class="form-select" id="language">
+                                <option value="en" {% if request.args.get('lang') == 'en' %}selected{% endif %}>
+                                    English
+                                </option>
+                                <option value="ru" {% if request.args.get('lang') == 'ru' %}selected{% endif %}>
+                                    Русский
+                                </option>
+                                <option value="es" {% if request.args.get('lang') == 'es' %}selected{% endif %}>
+                                    Español
+                                </option>
+                                <option value="fr" {% if request.args.get('lang') == 'fr' %}selected{% endif %}>
+                                    Français
+                                </option>
+                                <option value="de" {% if request.args.get('lang') == 'de' %}selected{% endif %}>
+                                    Deutsch
+                                </option>
+                            </select>
+                        </div>
+                        
+                        <div class="col-12">
+                            <button type="button" 
+                                    class="btn btn-primary w-100"
+                                    onclick="updateGreeting()">
+                                <i class="bi bi-arrow-clockwise"></i> Обновить приветствие
+                            </button>
+                        </div>
+                    </div>
+                </form>
+                
+                <hr class="my-4">
+                
+                <!-- Примеры API запросов -->
+                <div class="mt-4">
+                    <h5 class="mb-3">
+                        <i class="bi bi-link-45deg"></i> Примеры API запросов
+                    </h5>
+                    
+                    <div class="row g-2">
+                        <div class="col-md-6">
+                            <div class="card bg-light">
+                                <div class="card-body">
+                                    <code>GET /api/hello?name=John&lang=ru</code>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div class="col-md-6">
+                            <div class="card bg-light">
+                                <div class="card-body">
+                                    <code>POST /api/hello {"name": "Jane"}</code>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    function updateGreeting() {
+        const name = document.getElementById('name').value.trim();
+        const language = document.getElementById('language').value;
+        
+        let url = '/';
+        const params = new URLSearchParams();
+        
+        if (name) {
+            params.append('name', name);
+        }
+        
+        if (language && language !== 'en') {
+            params.append('lang', language);
+        }
+        
+        if (params.toString()) {
+            url += '?' + params.toString();
+        }
+        
+        window.location.href = url;
+    }
+    
+    // Автоматическое обновление при загрузке, если есть параметры
+    document.addEventListener('DOMContentLoaded', function() {
+        const urlParams = new URLSearchParams(window.location.search);
+        const name = urlParams.get('name');
+        const lang = urlParams.get('lang');
+        
+        if (name || lang) {
+            document.getElementById('name').value = name || '';
+            document.getElementById('language').value = lang || 'en';
+        }
+    });
+</script>
+{% endblock %}

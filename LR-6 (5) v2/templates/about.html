@@ -1,0 +1,67 @@
+{% extends 'base.html' %}
+
+{% block title %}О нас - {{ config.SITE_NAME }}{% endblock %}
+
+{% block content %}
+<div class="container py-5">
+    <div class="row">
+        <div class="col-12">
+            <h1 class="display-4 mb-4 text-center">О нас</h1>
+            
+            <div class="row mb-5">
+                <div class="col-md-6 mb-4">
+                    <div class="card h-100">
+                        <div class="card-body">
+                            <h2 class="card-title h4">
+                                <i class="bi bi-rocket-takeoff text-primary"></i> Наша миссия
+                            </h2>
+                            <p class="card-text mt-3">
+                                Мы создаем простые и красивые веб-сайты с использованием современных технологий.
+                                Наша цель - делать разработку доступной и понятной для всех.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="col-md-6 mb-4">
+                    <div class="card h-100">
+                        <div class="card-body">
+                            <h2 class="card-title h4">
+                                <i class="bi bi-cpu text-primary"></i> Наши технологии
+                            </h2>
+                            <p class="card-text mt-3">
+                                Используем Flask, Bootstrap 5 и лучшие практики разработки.
+                                Следуем принципам чистого кода и современным стандартам.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <h2 class="text-center mb-4">Наша команда</h2>
+            
+            <div class="row justify-content-center">
+                {% for member in team %}
+                <div class="col-md-4 mb-4">
+                    <div class="card h-100 text-center">
+                        <div class="card-body">
+                            <div class="mb-3">
+                                <i class="bi bi-person-circle display-6 text-primary"></i>
+                            </div>
+                            <h3 class="h5 card-title">{{ member.name }}</h3>
+                            <p class="card-text text-muted">{{ member.role }}</p>
+                        </div>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            
+            <div class="mt-5 text-center">
+                <a href="{{ url_for('contact') }}" class="btn btn-primary btn-lg">
+                    <i class="bi bi-chat-left-text"></i> Связаться с нами
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
