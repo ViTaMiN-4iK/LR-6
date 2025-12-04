@@ -31,6 +31,15 @@ class User(BaseModel):
             datetime: lambda v: v.isoformat()
         }
     )
+    
+    def to_dict(self) -> dict:
+        """Конвертация в словарь с сериализацией datetime."""
+        return {
+            "id": self.id,
+            "username": self.username,
+            "joined_at": self.joined_at.isoformat() if isinstance(self.joined_at, datetime) else self.joined_at,
+            "is_online": self.is_online
+        }
 
 
 class Message(BaseModel):
@@ -47,6 +56,17 @@ class Message(BaseModel):
             datetime: lambda v: v.isoformat()
         }
     )
+    
+    def to_dict(self) -> dict:
+        """Конвертация в словарь с сериализацией datetime."""
+        return {
+            "id": self.id,
+            "user_id": self.user_id,
+            "username": self.username,
+            "text": self.text,
+            "timestamp": self.timestamp.isoformat() if isinstance(self.timestamp, datetime) else self.timestamp,
+            "message_type": self.message_type
+        }
 
 
 class ChatRoom(BaseModel):
@@ -118,6 +138,8 @@ class ConnectionManager:
         
         room.users[user_id] = user
         
+        print(f"✅ Пользователь подключен: {username} (Всего онлайн: {len(self.active_connections)})")
+        
         # Отправляем сообщение о подключении
         join_message = Message(
             id=str(uuid4()),
@@ -130,17 +152,20 @@ class ConnectionManager:
         
         room.messages.append(join_message)
         
+        # Преобразуем сообщение для отправки
+        message_dict = join_message.to_dict()
+        
         # Отправляем уведомление всем в комнате
         await self.broadcast_to_room(
             room_id=default_room_id,
-            message=join_message.model_dump(),
+            message=message_dict,
             exclude_user_id=user_id
         )
         
         # Отправляем историю сообщений новому пользователю
         await self.send_personal_history(websocket, room.messages[-50:])
         
-        # Отправляем список онлайн пользователей
+        # НЕМЕДЛЕННО отправляем список онлайн пользователей
         await self.send_online_users(room_id=default_room_id)
     
     async def disconnect(self, connection_id: str) -> None:
@@ -176,7 +201,7 @@ class ConnectionManager:
                     # Отправляем уведомление всем
                     await self.broadcast_to_room(
                         room_id=room.id,
-                        message=leave_message.model_dump()
+                        message=leave_message.to_dict()
                     )
                     
                     # Обновляем список онлайн пользователей
@@ -190,6 +215,8 @@ class ConnectionManager:
         
         if connection_id in self.active_connections:
             del self.active_connections[connection_id]
+        
+        print(f"❌ Пользователь отключен (Осталось онлайн: {len(self.active_connections)})")
     
     async def send_personal_message(self, websocket: WebSocket, message: dict) -> None:
         """
@@ -212,15 +239,7 @@ class ConnectionManager:
         # Преобразуем сообщения в JSON-сериализуемый формат
         history_data = []
         for msg in messages:
-            msg_dict = msg.model_dump()
-            # Преобразуем datetime в строку
-            if isinstance(msg_dict.get('timestamp'), datetime):
-                msg_dict['timestamp'] = msg_dict['timestamp'].isoformat()
-            if isinstance(msg_dict.get('joined_at'), datetime):
-                msg_dict['joined_at'] = msg_dict['joined_at'].isoformat()
-            if isinstance(msg_dict.get('created_at'), datetime):
-                msg_dict['created_at'] = msg_dict['created_at'].isoformat()
-            history_data.append(msg_dict)
+            history_data.append(msg.to_dict())
         
         history_message = {
             "type": "history",
@@ -243,6 +262,11 @@ class ConnectionManager:
         room = self.chat_rooms[room_id]
         disconnected_connections = []
         
+        message_packet = {
+            "type": "message",
+            "data": message
+        }
+        
         for user_id in room.users:
             if exclude_user_id and user_id == exclude_user_id:
                 continue
@@ -251,15 +275,7 @@ class ConnectionManager:
                 connection_id = self.user_to_connection[user_id]
                 if connection_id in self.active_connections:
                     try:
-                        # Преобразуем datetime в строку перед отправкой
-                        message_to_send = message.copy()
-                        if isinstance(message_to_send.get('timestamp'), datetime):
-                            message_to_send['timestamp'] = message_to_send['timestamp'].isoformat()
-                        
-                        await self.active_connections[connection_id].send_json({
-                            "type": "message",
-                            "data": message_to_send
-                        })
+                        await self.active_connections[connection_id].send_json(message_packet)
                     except Exception:
                         disconnected_connections.append(connection_id)
         
@@ -282,10 +298,9 @@ class ConnectionManager:
         # Преобразуем пользователей в JSON-сериализуемый формат
         online_users = []
         for user in room.users.values():
+            # Проверяем, что пользователь действительно онлайн (есть активное соединение)
             if user.id in self.user_to_connection:
-                user_dict = user.model_dump()
-                if isinstance(user_dict.get('joined_at'), datetime):
-                    user_dict['joined_at'] = user_dict['joined_at'].isoformat()
+                user_dict = user.to_dict()
                 online_users.append(user_dict)
         
         online_message = {
@@ -293,7 +308,21 @@ class ConnectionManager:
             "data": online_users
         }
         
-        await self.broadcast_to_room(room_id, online_message)
+        # Рассылаем всем в комнате
+        disconnected_connections = []
+        
+        for user_id in room.users:
+            if user_id in self.user_to_connection:
+                connection_id = self.user_to_connection[user_id]
+                if connection_id in self.active_connections:
+                    try:
+                        await self.active_connections[connection_id].send_json(online_message)
+                    except Exception:
+                        disconnected_connections.append(connection_id)
+        
+        # Очищаем отключенные соединения
+        for connection_id in disconnected_connections:
+            await self.disconnect(connection_id)
     
     async def handle_message(self, websocket: WebSocket, data: dict) -> None:
         """
@@ -345,10 +374,8 @@ class ConnectionManager:
         if len(user_room.messages) > 1000:
             user_room.messages = user_room.messages[-500:]
         
-        # Преобразуем сообщение в словарь и сериализуем datetime
-        message_dict = message.model_dump()
-        if isinstance(message_dict.get('timestamp'), datetime):
-            message_dict['timestamp'] = message_dict['timestamp'].isoformat()
+        # Преобразуем сообщение для отправки
+        message_dict = message.to_dict()
         
         # Рассылаем сообщение
         await self.broadcast_to_room(

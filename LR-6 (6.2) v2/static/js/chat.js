@@ -145,29 +145,84 @@ class WebSocketChat {
         this.showError('Ошибка соединения с сервером');
     }
     
-// В методе handleMessage в chat.js добавьте:
 handleMessage(data) {
+    console.log('📨 Получено сообщение:', data);  // Для отладки
+    
     switch (data.type) {
         case 'history':
+            console.log('📜 История:', data.data.length, 'сообщений');
             this.displayHistory(data.data);
             break;
             
         case 'message':
+            console.log('💬 Сообщение от:', data.data.username);
             this.displayMessage(data.data);
             break;
             
         case 'online_users':
-            console.log('Получены онлайн пользователи:', data.data);
+            console.log('👥 Онлайн пользователи:', data.data);
             this.updateOnlineUsers(data.data);
             break;
             
         case 'pong':
-            // Ответ на ping
+            console.log('🏓 Получен pong');
             break;
             
         default:
-            console.log('Неизвестный тип сообщения:', data);
+            console.log('❓ Неизвестный тип сообщения:', data);
     }
+}
+
+// И метод updateOnlineUsers:
+updateOnlineUsers(users) {
+    console.log('👥 Обновление списка онлайн:', users);
+    
+    // Обновляем счетчик
+    const count = users.length;
+    this.onlineCount.textContent = count;
+    
+    // Очищаем список
+    this.onlineUsersList.innerHTML = '';
+    
+    if (count === 0) {
+        const emptyDiv = document.createElement('div');
+        emptyDiv.className = 'text-center text-muted py-3';
+        emptyDiv.textContent = 'Нет пользователей онлайн';
+        this.onlineUsersList.appendChild(emptyDiv);
+        return;
+    }
+    
+    // Добавляем пользователей
+    users.forEach(user => {
+        console.log('👤 Добавляем пользователя:', user);
+        
+        const userDiv = document.createElement('div');
+        userDiv.className = 'user-item d-flex justify-content-between align-items-center';
+        
+        const userInfo = document.createElement('span');
+        userInfo.className = 'user-online';
+        userInfo.innerHTML = `<i class="bi bi-person-circle"></i> ${user.username}`;
+        
+        const userTime = document.createElement('small');
+        userTime.className = 'text-muted';
+        
+        // Форматируем время подключения
+        if (user.joined_at) {
+            try {
+                const date = new Date(user.joined_at);
+                userTime.textContent = date.toLocaleTimeString([], { 
+                    hour: '2-digit', 
+                    minute: '2-digit'
+                });
+            } catch (e) {
+                userTime.textContent = 'только что';
+            }
+        }
+        
+        userDiv.appendChild(userInfo);
+        userDiv.appendChild(userTime);
+        this.onlineUsersList.appendChild(userDiv);
+    });
 }
 
     // Улучшенный метод updateOnlineUsers:
